@@ -1,0 +1,14 @@
+package org.badwallet.badwalletapi;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class BadwalletApiApplication {
+
+    public static void main(String[] args) {
+        SpringApplication.run(BadwalletApiApplication.class, args);
+
+    }
+
+}
