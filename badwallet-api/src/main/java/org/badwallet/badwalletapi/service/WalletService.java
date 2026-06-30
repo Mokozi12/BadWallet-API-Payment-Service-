@@ -1,14 +1,14 @@
 package org.badwallet.badwalletapi.service;
 
-import lombok.RequiredArgsConstructor;
-
 import org.badwallet.badwalletapi.dto.CreateWalletRequestDto;
 import org.badwallet.badwalletapi.dto.DepotRequestDto;
+import org.badwallet.badwalletapi.dto.FacturePaymentResponseDto;
+import org.badwallet.badwalletapi.dto.PaiementFactureRequestDto;
+import org.badwallet.badwalletapi.dto.PaiementRequestDto;
 import org.badwallet.badwalletapi.dto.RetraitRequest;
 import org.badwallet.badwalletapi.dto.TransactionDto;
 import org.badwallet.badwalletapi.dto.TransfertRequestDto;
 import org.badwallet.badwalletapi.dto.WalletDto;
-
 import org.badwallet.badwalletapi.dto.response.PageResponse;
 import org.badwallet.badwalletapi.entity.Transaction;
 import org.badwallet.badwalletapi.entity.Wallet;
@@ -27,15 +27,27 @@ import java.util.List;
 import java.util.Random;
 
 @Service
-@RequiredArgsConstructor
 public class WalletService {
 
     private final WalletRepository walletRepository;
     private final TransactionRepository transactionRepository;
     private final WalletMapper walletMapper;
     private final TransactionMapper transactionMapper;
+    private final ExternalPaymentService externalPaymentService;
 
-    // ===================== SEED =====================
+    public WalletService(
+            WalletRepository walletRepository,
+            TransactionRepository transactionRepository,
+            WalletMapper walletMapper,
+            TransactionMapper transactionMapper,
+            ExternalPaymentService externalPaymentService) {
+        this.walletRepository = walletRepository;
+        this.transactionRepository = transactionRepository;
+        this.walletMapper = walletMapper;
+        this.transactionMapper = transactionMapper;
+        this.externalPaymentService = externalPaymentService;
+    }
+
     @Async
     public void seedAsync(int numWallets, int eventsPerWallet) {
         Random random = new Random();
@@ -44,7 +56,7 @@ public class WalletService {
             wallet.setNumero("+22177000" + String.format("%04d", i));
             wallet.setEmail("user" + i + "@badwallet.com");
             wallet.setCode("WLT-" + String.format("%07d", i));
-           wallet.setSolde(random.nextDouble() * 10000);
+            wallet.setSolde(100000 + random.nextDouble() * 10000);
             wallet.setCurrency("XOF");
             walletRepository.save(wallet);
 
@@ -62,15 +74,14 @@ public class WalletService {
         }
     }
 
-    // ===================== CREATION =====================
     @Transactional
     public WalletDto create(CreateWalletRequestDto req) {
         if (walletRepository.existsByNumero(req.phoneNumber()))
-            throw new RuntimeException("Numéro de téléphone déjà utilisé");
+            throw new RuntimeException("Numero de telephone deja utilise");
         if (walletRepository.existsByEmail(req.email()))
-            throw new RuntimeException("Email déjà utilisé");
+            throw new RuntimeException("Email deja utilise");
         if (walletRepository.existsByCode(req.code()))
-            throw new RuntimeException("Code déjà utilisé");
+            throw new RuntimeException("Code deja utilise");
 
         Wallet wallet = new Wallet();
         wallet.setNumero(req.phoneNumber());
@@ -82,31 +93,28 @@ public class WalletService {
         return walletMapper.toDTO(walletRepository.save(wallet));
     }
 
-    // ===================== LISTING =====================
     public PageResponse<WalletDto> getAll(int page, int size) {
         Page<Wallet> wallets = walletRepository.findAll(PageRequest.of(page, size));
         Page<WalletDto> dtos = wallets.map(walletMapper::toDTO);
         return PageResponse.fromPage(dtos);
     }
 
-    // ===================== CONSULTATION =====================
     public WalletDto getByPhone(String phone) {
         Wallet wallet = walletRepository.findByNumero(phone)
-                .orElseThrow(() -> new RuntimeException("Wallet non trouvé"));
+                .orElseThrow(() -> new RuntimeException("Wallet non trouve"));
         return walletMapper.toDTO(wallet);
     }
 
     public Double getBalance(String phone) {
         Wallet wallet = walletRepository.findByNumero(phone)
-                .orElseThrow(() -> new RuntimeException("Wallet non trouvé"));
+                .orElseThrow(() -> new RuntimeException("Wallet non trouve"));
         return wallet.getSolde();
     }
 
-    // ===================== DEPOT =====================
     @Transactional
     public TransactionDto deposit(Long id, DepotRequestDto req) {
         Wallet wallet = walletRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Wallet non trouvé"));
+                .orElseThrow(() -> new RuntimeException("Wallet non trouve"));
 
         double before = wallet.getSolde();
         wallet.setSolde(before + req.amount());
@@ -118,19 +126,17 @@ public class WalletService {
         tx.setFees(0.0);
         tx.setBalanceBefore(before);
         tx.setBalanceAfter(wallet.getSolde());
-        tx.setDescription("Dépôt via " + req.paymentMethod());
+        tx.setDescription("Depot via " + req.paymentMethod());
         tx.setWallet(wallet);
 
         return transactionMapper.toDTO(transactionRepository.save(tx));
     }
 
-    // ===================== RETRAIT =====================
     @Transactional
     public TransactionDto withdraw(RetraitRequest req) {
         Wallet wallet = walletRepository.findByNumero(req.phoneNumber())
-                .orElseThrow(() -> new RuntimeException("Wallet non trouvé"));
+                .orElseThrow(() -> new RuntimeException("Wallet non trouve"));
 
-        // Frais : 1% plafonné à 5000 CFA
         double fees = Math.min(req.amount() * 0.01, 5000);
         double total = req.amount() + fees;
 
@@ -153,13 +159,12 @@ public class WalletService {
         return transactionMapper.toDTO(transactionRepository.save(tx));
     }
 
-    // ===================== TRANSFERT =====================
     @Transactional
     public TransactionDto transfer(TransfertRequestDto req) {
         Wallet sender = walletRepository.findByNumero(req.senderPhone())
-                .orElseThrow(() -> new RuntimeException("Expéditeur non trouvé"));
+                .orElseThrow(() -> new RuntimeException("Expediteur non trouve"));
         Wallet receiver = walletRepository.findByNumero(req.receiverPhone())
-                .orElseThrow(() -> new RuntimeException("Destinataire non trouvé"));
+                .orElseThrow(() -> new RuntimeException("Destinataire non trouve"));
 
         if (sender.getSolde() < req.amount())
             throw new RuntimeException("Solde insuffisant");
@@ -171,7 +176,6 @@ public class WalletService {
         walletRepository.save(sender);
         walletRepository.save(receiver);
 
-        // Transaction expéditeur
         Transaction txSent = new Transaction();
         txSent.setType(TransactionType.TRANSFERT);
         txSent.setAmount(req.amount());
@@ -182,27 +186,75 @@ public class WalletService {
         txSent.setWallet(sender);
         transactionRepository.save(txSent);
 
-        // Transaction destinataire
         Transaction txReceived = new Transaction();
         txReceived.setType(TransactionType.DEPOT);
         txReceived.setAmount(req.amount());
         txReceived.setFees(0.0);
         txReceived.setBalanceBefore(receiver.getSolde() - req.amount());
         txReceived.setBalanceAfter(receiver.getSolde());
-        txReceived.setDescription("Transfert reçu de " + req.senderPhone());
+        txReceived.setDescription("Transfert recu de " + req.senderPhone());
         txReceived.setWallet(receiver);
         transactionRepository.save(txReceived);
 
         return transactionMapper.toDTO(txSent);
     }
 
-    // ===================== HISTORIQUE =====================
+    @Transactional
+    public TransactionDto pay(PaiementRequestDto req) {
+        Wallet wallet = walletRepository.findByNumero(req.phoneNumber())
+                .orElseThrow(() -> new RuntimeException("Wallet non trouve"));
+
+        if (wallet.getSolde() < req.amount())
+            throw new RuntimeException("Solde insuffisant");
+
+        FacturePaymentResponseDto payment = externalPaymentService.payCurrentFacture(
+                wallet.getCode(),
+                req.serviceName(),
+                req.amount());
+
+        return savePaymentTransaction(wallet, req.amount(), payment.message());
+    }
+
+    @Transactional
+    public TransactionDto payFactures(PaiementFactureRequestDto req) {
+        Wallet wallet = walletRepository.findByNumero(req.phoneNumber())
+                .orElseThrow(() -> new RuntimeException("Wallet non trouve"));
+
+        FacturePaymentResponseDto payment = externalPaymentService.payFactures(
+                wallet.getCode(),
+                req.serviceName(),
+                req.factureReferences());
+
+        double amount = payment.totalAmount();
+        if (wallet.getSolde() < amount)
+            throw new RuntimeException("Solde insuffisant");
+
+        return savePaymentTransaction(wallet, amount, payment.message());
+    }
+
     public List<TransactionDto> getTransactions(String phone) {
         Wallet wallet = walletRepository.findByNumero(phone)
-                .orElseThrow(() -> new RuntimeException("Wallet non trouvé"));
+                .orElseThrow(() -> new RuntimeException("Wallet non trouve"));
         return transactionRepository.findByWalletOrderByCreatedAtDesc(wallet)
                 .stream()
                 .map(transactionMapper::toDTO)
                 .toList();
+    }
+
+    private TransactionDto savePaymentTransaction(Wallet wallet, double amount, String description) {
+        double before = wallet.getSolde();
+        wallet.setSolde(before - amount);
+        walletRepository.save(wallet);
+
+        Transaction tx = new Transaction();
+        tx.setType(TransactionType.PAIEMENT);
+        tx.setAmount(amount);
+        tx.setFees(0.0);
+        tx.setBalanceBefore(before);
+        tx.setBalanceAfter(wallet.getSolde());
+        tx.setDescription(description);
+        tx.setWallet(wallet);
+
+        return transactionMapper.toDTO(transactionRepository.save(tx));
     }
 }

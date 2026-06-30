@@ -9,15 +9,14 @@ import org.springframework.stereotype.Component;
 public class TransactionMapper {
 
     public TransactionDto toDTO(Transaction transaction) {
-        return TransactionDto.builder()
-                .id(transaction.getId())
-                .type(transaction.getType())
-                .amount(transaction.getAmount())
-                .fees(transaction.getFees())
-                .balanceBefore(transaction.getBalanceBefore())
-                .balanceAfter(transaction.getBalanceAfter())
-                .description(transaction.getDescription())
-                .createdAt(transaction.getCreatedAt())
-                .build();
+        return new TransactionDto(
+                transaction.getId(),
+                transaction.getType(),
+                transaction.getAmount(),
+                transaction.getFees(),
+                transaction.getBalanceBefore(),
+                transaction.getBalanceAfter(),
+                transaction.getDescription(),
+                transaction.getCreatedAt());
     }
 }

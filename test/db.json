@@ -1,0 +1,26 @@
+{
+  "wallets": [
+    {
+      "id": 1,
+      "numero": "W-771234567",
+      "email": "user@example.com",
+      "code": "1234",
+      "solde": 50000.0,
+      "currency": "XOF",
+      "createdAt": "2026-06-29T12:00:00Z"
+    }
+  ],
+  "transactions": [
+    {
+      "id": 1,
+      "type": "DEPOSIT",
+      "amount": 10000.0,
+      "fees": 100.0,
+      "balanceBefore": 40000.0,
+      "balanceAfter": 50000.0,
+      "description": "Dépôt initial",
+      "walletId": 1,
+      "createdAt": "2026-06-29T12:30:00Z"
+    }
+  ]
+}
